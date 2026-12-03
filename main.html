@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>3D Модель</title>
+<style>
+  html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; background: #1a1a2e; }
+  canvas { display: block; width: 100%; height: 100%; }
+  #loading {
+    position: fixed; inset: 0; display: flex; align-items: center;
+    justify-content: center; color: #fff; font: 18px system-ui, sans-serif;
+    background: #1a1a2e; z-index: 10; transition: opacity .4s;
+  }
+  #loading.hidden { opacity: 0; pointer-events: none; }
+  #error {
+    position: fixed; left: 50%; top: 50%; transform: translate(-50%,-50%);
+    width: 90%; max-width: 400px; padding: 15px; background: #b00020; color: #fff;
+    font: 14px/1.5 system-ui, sans-serif; border-radius: 8px; display: none;
+    z-index: 20; box-sizing: border-box; text-align: center;
+  }
+</style>
+</head>
+<body>
+<div id="loading">Загрузка модели…</div>
+<div id="error"></div>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
+// ====== ССЫЛКА НА ВАШУ МОДЕЛЬ ======
+const MODEL_URL = 'https://raw.githubusercontent.com/sergeukuzmenko13-cyber/Iogc/main/main.glb';
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x1a1a2e);
+scene.fog = new THREE.Fog(0x1a1a2e, 10, 50);
+
+const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 200);
+camera.position.set(0, 3, 8);
+camera.lookAt(0, 1, 0);
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+document.body.appendChild(renderer.domElement);
+
+// Свет
+scene.add(new THREE.AmbientLight(0xffffff, 1.2));
+
+const keyLight = new THREE.DirectionalLight(0xffffff, 2.5);
+keyLight.position.set(5, 10, 7);
+keyLight.castShadow = true;
+keyLight.shadow.mapSize.width = 1024;
+keyLight.shadow.mapSize.height = 1024;
+scene.add(keyLight);
+
+const fillLight = new THREE.DirectionalLight(0x6688ff, 0.8);
+fillLight.position.set(-5, 5, -5);
+scene.add(fillLight);
+
+// Пол
+const floor = new THREE.Mesh(
+  new THREE.CircleGeometry(20, 32),
+  new THREE.MeshStandardMaterial({ color: 0x2a2a44, roughness: 0.9 })
+);
+floor.rotation.x = -Math.PI / 2;
+floor.receiveShadow = true;
+scene.add(floor);
+
+// Группа для модели
+const modelRoot = new THREE.Group();
+scene.add(modelRoot);
+
+const clock = new THREE.Clock();
+let mixer = null;
+
+const loader = new GLTFLoader();
+loader.load(
+  MODEL_URL,
+  (gltf) => {
+    const model = gltf.scene;
+
+    model.traverse(o => {
+      if (o.isMesh) {
+        o.castShadow = true;
+        o.receiveShadow = true;
+      }
+    });
+
+    modelRoot.add(model);
+
+    // Центрирование и подгонка размера
+    const box = new THREE.Box3().setFromObject(model);
+    const size = box.getSize(new THREE.Vector3());
+    const center = box.getCenter(new THREE.Vector3());
+
+    model.position.sub(center);
+    model.position.y += size.y / 2;
+
+    const maxDim = Math.max(size.x, size.y, size.z);
+    camera.position.set(0, maxDim * 1.2, maxDim * 2.5);
+    camera.lookAt(0, size.y / 2, 0);
+
+    // Анимации
+    if (gltf.animations.length > 0) {
+      mixer = new THREE.AnimationMixer(model);
+      gltf.animations.forEach(clip => {
+        console.log('Анимация:', clip.name);
+        mixer.clipAction(clip).play();
+      });
+    }
+
+    document.getElementById('loading').classList.add('hidden');
+  },
+  (xhr) => {
+    if (xhr.total) {
+      const p = Math.round((xhr.loaded / xhr.total) * 100);
+      document.getElementById('loading').textContent = `Загрузка… ${p}%`;
+    }
+  },
+  (err) => {
+    console.error(err);
+    document.getElementById('loading').classList.add('hidden');
+    const el = document.getElementById('error');
+    el.style.display = 'block';
+    el.innerHTML = 'Ошибка загрузки!<br>Проверьте, что файл main.glb лежит в корне репозитория Iogc.';
+  }
+);
+
+// Ресайз
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+// Цикл анимации
+function animate() {
+  requestAnimationFrame(animate);
+  const dt = clock.getDelta();
+
+  if (mixer) mixer.update(dt);
+  
+  // Медленное вращение модели
+  modelRoot.rotation.y += dt * 0.5;
+
+  renderer.render(scene, camera);
+}
+animate();
+</script>
+</body>
+  </html>
